@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.AllArgsConstructor;
 import net.testproj.auth.properties.OAuth2LoginProps;
+import net.testproj.auth.exceptions.AccountAlreadyExistsException;
 import net.testproj.auth.services.LoginCodeService;
 import net.testproj.db.auth.*;
 import org.jspecify.annotations.NonNull;
@@ -13,6 +14,7 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -56,6 +58,21 @@ public class CustomOAuth2SuccessHandler implements AuthenticationSuccessHandler 
         if (oAuth2Account != null) {
             oAuth2AccountDS.update(oAuth2Account.getId(), email, givenName, familyName);
         } else {
+            AuthUser existingUser = authUserDS.getByEmail(email);
+            if (existingUser != null) {
+                new SecurityContextLogoutHandler().logout(request, response, authentication);
+                AccountAlreadyExistsException conflict =
+                        new AccountAlreadyExistsException(Boolean.TRUE.equals(existingUser.getEmailVerified()));
+                String redirectUrl = UriComponentsBuilder
+                        .fromUriString(oAuth2LoginProps.getRedirectUrl())
+                        .queryParam("error", AccountAlreadyExistsException.CODE)
+                        .queryParam("nextAction", conflict.getNextAction())
+                        .build(true)
+                        .toUriString();
+                response.sendRedirect(redirectUrl);
+                return;
+            }
+
             AuthUser authUser = AuthUser.builder()
                     .emailVerified(Boolean.TRUE)
                     .email(email)

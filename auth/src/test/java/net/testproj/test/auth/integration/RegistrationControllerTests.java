@@ -7,7 +7,9 @@ import net.testproj.auth.DTOs.responses.RegistrationResponseDTO;
 import net.testproj.auth.services.EmailSenderService;
 import net.testproj.auth.services.EmailVerificationCodeService;
 import net.testproj.auth.properties.EmailVerificationProps;
+import net.testproj.auth.exceptions.AccountAlreadyExistsException;
 import net.testproj.db.auth.AuthUser;
+import net.testproj.db.auth.OAuth2Account;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,15 +22,18 @@ import java.util.Locale;
 import java.util.UUID;
 
 import static net.testproj.auth.validation.AuthValidationPatterns.EMAIL_VERIFY_CODE_PATTERN;
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 public class RegistrationControllerTests extends TestBase {
     //todo:  shoud be added rate-limit on issue/resend as issue email-verif-code set attempts to 0
@@ -75,9 +80,42 @@ public class RegistrationControllerTests extends TestBase {
                                 .email(existingUser.getEmail().toUpperCase(Locale.ROOT))
                                 .password("AnotherPass!123")
                                 .build())))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value(AccountAlreadyExistsException.CODE))
+                .andExpect(jsonPath("$.nextAction").value("complete_email_verification"))
+                .andExpect(jsonPath("$.message").value(containsString("Complete email verification")));
 
         assertEquals(existingUser.getId(), authUserDS.getByEmail(existingUser.getEmail()).getId());
+        verifyNoInteractions(emailSenderService);
+    }
+
+    @Test
+    void registrationAfterGoogleLoginIsRejectedWithoutAddingPassword() throws Exception {
+        AuthUser existingUser = authUserDS.insert(AuthUser.builder()
+                .email(uniqueEmail())
+                .emailVerified(true)
+                .build());
+        OAuth2Account googleAccount = OAuth2Account.builder()
+                .userId(existingUser.getId())
+                .provider("google")
+                .providerUserId(UUID.randomUUID().toString())
+                .emailAtProvider(existingUser.getEmail())
+                .build();
+        oAuth2AccountDS.insert(googleAccount);
+
+        mockMvc.perform(post("/auth/register")
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(RegistrationRequestDTO.builder()
+                                .email(existingUser.getEmail())
+                                .password("ValidPass!123")
+                                .build())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value(AccountAlreadyExistsException.CODE))
+                .andExpect(jsonPath("$.nextAction").value("sign_in_with_existing_method"))
+                .andExpect(jsonPath("$.message").value(containsString("Sign in")));
+
+        assertNull(authUserDS.getById(existingUser.getId()).getPasswordHash());
+        assertEquals(googleAccount.getId(), oAuth2AccountDS.getByUserID(existingUser.getId()).getId());
         verifyNoInteractions(emailSenderService);
     }
 

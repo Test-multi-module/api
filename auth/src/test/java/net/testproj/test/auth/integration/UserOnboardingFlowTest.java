@@ -96,7 +96,7 @@ public class UserOnboardingFlowTest extends TestBase {
         mockMvc.perform(post("/auth/register")
                         .contentType("application/json")
                         .content(objectMapper.writeValueAsString(registrationRequestDTO)))
-                .andExpect(status().isBadRequest())
+                .andExpect(status().isConflict())
                 .andReturn();
         verify(emailVerificationCodeService, times(1)).issue(any());
         verify(emailSenderService, times(1)).sendEmailVerificationCode(any(), any());

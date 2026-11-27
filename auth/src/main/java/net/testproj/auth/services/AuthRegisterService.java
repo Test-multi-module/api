@@ -4,13 +4,12 @@ import lombok.AllArgsConstructor;
 import net.testproj.auth.DTOs.requests.EmailVerificationRequestDTO;
 import net.testproj.auth.DTOs.requests.RegistrationRequestDTO;
 import net.testproj.auth.DTOs.responses.RegistrationResponseDTO;
+import net.testproj.auth.exceptions.AccountAlreadyExistsException;
 import net.testproj.auth.model.EmailVerificationIssueResult;
 import net.testproj.db.auth.AuthUser;
 import net.testproj.db.auth.AuthUserDS;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
 
@@ -23,8 +22,9 @@ public class AuthRegisterService {
     private final EmailVerificationCodeService emailVerificationCodeService;
 
     public RegistrationResponseDTO register(RegistrationRequestDTO requestDTO){
-        if(authUserDS.getByEmail(requestDTO.getEmail()) != null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email already exists");
+        AuthUser existingUser = authUserDS.getByEmail(requestDTO.getEmail());
+        if(existingUser != null) {
+            throw new AccountAlreadyExistsException(Boolean.TRUE.equals(existingUser.getEmailVerified()));
         }
         //todo: ask ai : что лучше - проверять, существует ли пользователь с таким email как в 26 строке, или сделать трай кетч при insert в БД и почему
 

@@ -3,10 +3,15 @@ package net.testproj.test.auth.integration;
 import net.testproj.auth.handlers.CustomOAuth2SuccessHandler;
 import net.testproj.auth.properties.OAuth2LoginProps;
 import net.testproj.auth.services.LoginCodeService;
+import net.testproj.db.auth.AuthUser;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
@@ -19,9 +24,11 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -33,6 +40,7 @@ class CustomOAuth2SuccessHandlerTests extends TestBase {
     @Autowired private CustomOAuth2SuccessHandler handler;
     @Autowired private OAuth2LoginProps props;
     @Autowired private LoginCodeService loginCodeService;
+    @Autowired private PasswordEncoder passwordEncoder;
 
     private static final String sub = UUID.randomUUID().toString();
     private static final String provider = "google";
@@ -103,6 +111,44 @@ class CustomOAuth2SuccessHandlerTests extends TestBase {
                 .build().getQueryParams().getFirst("code");
         assertNotNull(code);
         assertEquals(originalAccount.getUserId(), loginCodeService.consume(code));
+    }
+
+    @ParameterizedTest(name = "local email verified={1}, Google email uppercase={2}, nextAction={3}")
+    @CsvSource({
+            "local-, true, true, sign_in_with_existing_method",
+            "pending-, false, false, complete_email_verification"
+    })
+    void googleLoginWithExistingLocalAccountRedirectsToConflict(
+            String emailPrefix, boolean emailVerified, boolean uppercaseProviderEmail, String expectedNextAction)
+            throws IOException {
+        String accountEmail = emailPrefix + UUID.randomUUID() + "@example.com";
+        AuthUser existingUser = authUserDS.insert(AuthUser.builder()
+                .email(accountEmail)
+                .passwordHash(passwordEncoder.encode("ValidPass!123"))
+                .emailVerified(emailVerified)
+                .build());
+        String subject = UUID.randomUUID().toString();
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpSession session = new MockHttpSession();
+        request.setSession(session);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        handler.onAuthenticationSuccess(request, response,
+                getOAuth2AuthenticationToken(subject,
+                        uppercaseProviderEmail ? accountEmail.toUpperCase(Locale.ROOT) : accountEmail, true,
+                        "Test", "User"));
+
+        assertEquals(302, response.getStatus());
+        assertNotNull(response.getRedirectedUrl());
+        var redirect = UriComponentsBuilder.fromUriString(response.getRedirectedUrl()).build();
+        assertTrue(response.getRedirectedUrl().startsWith(props.getRedirectUrl() + "?"));
+        assertEquals("account_exists", redirect.getQueryParams().getFirst("error"));
+        assertEquals(expectedNextAction, redirect.getQueryParams().getFirst("nextAction"));
+        assertNull(redirect.getQueryParams().getFirst("code"));
+        AuthUser actualUser = authUserDS.getById(existingUser.getId());
+        assertThat(actualUser).usingRecursiveComparison().isEqualTo(existingUser);
+        assertNull(oAuth2AccountDS.getByProviderUserIdAndProvider(subject, provider));
+        assertTrue(session.isInvalid());
     }
 
     private static OAuth2AuthenticationToken getOAuth2AuthenticationToken() {
