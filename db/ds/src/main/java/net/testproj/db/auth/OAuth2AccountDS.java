@@ -37,12 +37,13 @@ public class OAuth2AccountDS {
         jooq.insertInto(OAUTH2_ACCOUNTS).set(jooq.newRecord(OAUTH2_ACCOUNTS, obj)).execute();
     }
 
-    public void update(UUID id, String email, String givenName, String familyName){
+    public void update(UUID id, String email, String givenName, String familyName, String pictureUrl){
 
         jooq.update(OAUTH2_ACCOUNTS)
                 .set(OAUTH2_ACCOUNTS.EMAIL_AT_PROVIDER, email)
                 .set(OAUTH2_ACCOUNTS.GIVEN_NAME, givenName)
                 .set(OAUTH2_ACCOUNTS.FAMILY_NAME, familyName)
+                .set(OAUTH2_ACCOUNTS.PROVIDER_AVATAR_URL, pictureUrl)
                 .where(OAUTH2_ACCOUNTS.ID.eq(id)).execute();
 
     }

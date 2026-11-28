@@ -23,6 +23,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -47,6 +48,7 @@ class CustomOAuth2SuccessHandlerTests extends TestBase {
     private static final String email = "test@example.com";
     private static final String givenName = "Test";
     private static final String familyName = "User";
+    private static final String pictureUrl = "https://example.com/avatars/first.png";
 
     @Test
     void successHandlerLogic() throws IOException {
@@ -66,8 +68,22 @@ class CustomOAuth2SuccessHandlerTests extends TestBase {
         assertEquals(sub, acc.getProviderUserId());
         assertEquals(provider, acc.getProvider());
         assertEquals(email, acc.getEmailAtProvider());
+        assertEquals(pictureUrl, acc.getProviderAvatarUrl());
         assertEquals(givenName, acc.getGivenName());
         assertEquals(familyName, acc.getFamilyName());
+    }
+
+    @Test
+    void missingProviderPictureLeavesAvatarUrlEmpty() throws IOException {
+        String subject = UUID.randomUUID().toString();
+        String accountEmail = "no-avatar-" + UUID.randomUUID() + "@example.com";
+
+        handler.onAuthenticationSuccess(new MockHttpServletRequest(), new MockHttpServletResponse(),
+                getOAuth2AuthenticationToken(subject, accountEmail, true, "Test", "User"));
+
+        var account = oAuth2AccountDS.getByProviderUserIdAndProvider(subject, provider);
+        assertNotNull(account);
+        assertNull(account.getProviderAvatarUrl());
     }
 
     @Test
@@ -93,19 +109,21 @@ class CustomOAuth2SuccessHandlerTests extends TestBase {
         String accountEmail = "oauth-" + UUID.randomUUID() + "@example.com";
 
         handler.onAuthenticationSuccess(new MockHttpServletRequest(), new MockHttpServletResponse(),
-                getOAuth2AuthenticationToken(subject, accountEmail, true, "First", "Name"));
+                getOAuth2AuthenticationToken(subject, accountEmail, true, "First", "Name", pictureUrl));
         var originalAccount = oAuth2AccountDS.getByProviderUserIdAndProvider(subject, provider);
         assertNotNull(originalAccount);
 
         MockHttpServletResponse response = new MockHttpServletResponse();
+        String updatedPictureUrl = "https://example.com/avatars/updated.png";
         handler.onAuthenticationSuccess(new MockHttpServletRequest(), response,
-                getOAuth2AuthenticationToken(subject, accountEmail, true, "Updated", "Surname"));
+                getOAuth2AuthenticationToken(subject, accountEmail, true, "Updated", "Surname", updatedPictureUrl));
 
         var updatedAccount = oAuth2AccountDS.getByProviderUserIdAndProvider(subject, provider);
         assertEquals(originalAccount.getId(), updatedAccount.getId());
         assertEquals(originalAccount.getUserId(), updatedAccount.getUserId());
         assertEquals("Updated", updatedAccount.getGivenName());
         assertEquals("Surname", updatedAccount.getFamilyName());
+        assertEquals(updatedPictureUrl, updatedAccount.getProviderAvatarUrl());
         assertEquals(302, response.getStatus());
         String code = UriComponentsBuilder.fromUriString(response.getRedirectedUrl())
                 .build().getQueryParams().getFirst("code");
@@ -152,19 +170,28 @@ class CustomOAuth2SuccessHandlerTests extends TestBase {
     }
 
     private static OAuth2AuthenticationToken getOAuth2AuthenticationToken() {
-        return getOAuth2AuthenticationToken(sub, email, true, givenName, familyName);
+        return getOAuth2AuthenticationToken(sub, email, true, givenName, familyName, pictureUrl);
     }
 
     private static OAuth2AuthenticationToken getOAuth2AuthenticationToken(
             String subject, String accountEmail, boolean emailVerified, String firstName, String lastName) {
+        return getOAuth2AuthenticationToken(subject, accountEmail, emailVerified, firstName, lastName, null);
+    }
+
+    private static OAuth2AuthenticationToken getOAuth2AuthenticationToken(
+            String subject, String accountEmail, boolean emailVerified, String firstName, String lastName,
+            String pictureUrl) {
         Instant now = Instant.now();
 
         Map<String, Object> idTokenClaims = Map.of(
                 "sub", subject, "email", accountEmail, "email_verified", emailVerified);
 
-        Map<String, Object> userInfoClaims =
-                Map.of("sub", subject, "name", firstName + " " + lastName,
-                        "given_name", firstName, "family_name", lastName);
+        Map<String, Object> userInfoClaims = new HashMap<>(Map.of(
+                "sub", subject, "name", firstName + " " + lastName,
+                "given_name", firstName, "family_name", lastName));
+        if (pictureUrl != null) {
+            userInfoClaims.put("picture", pictureUrl);
+        }
 
         OidcIdToken idToken =
                 new OidcIdToken("fake-id-token", now, now.plusSeconds(3600), idTokenClaims);

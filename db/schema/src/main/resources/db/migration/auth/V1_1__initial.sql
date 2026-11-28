@@ -16,6 +16,7 @@ CREATE TABLE oauth2_accounts(
     provider varchar(32) NOT NULL,
     provider_user_id varchar(255) NOT NULL,
     email_at_provider varchar(254) NOT NULL,
+    provider_avatar_url text,
 
     given_name text,
     family_name text

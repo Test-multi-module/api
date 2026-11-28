@@ -56,7 +56,7 @@ public class CustomOAuth2SuccessHandler implements AuthenticationSuccessHandler 
         String provider = token.getAuthorizedClientRegistrationId();
         OAuth2Account oAuth2Account = oAuth2AccountDS.getByProviderUserIdAndProvider(providerUserId, provider);
         if (oAuth2Account != null) {
-            oAuth2AccountDS.update(oAuth2Account.getId(), email, givenName, familyName);
+            oAuth2AccountDS.update(oAuth2Account.getId(), email, givenName, familyName, pictureUrl);
         } else {
             AuthUser existingUser = authUserDS.getByEmail(email);
             if (existingUser != null) {
